@@ -1,0 +1,41 @@
+name: Cleanup old GHCR images
+
+on:
+  schedule:
+    - cron: "0 4 * * 0" # Sundays 04:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      PACKAGE: dakota-nvidia-580-zfs
+      RETENTION_DAYS: "30"
+    steps:
+      - name: Delete untagged package versions older than 30 days
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d "${RETENTION_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Deleting untagged versions of ${OWNER}/${PACKAGE} updated before ${cutoff}..."
+
+          mapfile -t ids < <(
+            gh api --paginate "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
+              --jq ".[] | select((.metadata.container.tags | length) == 0 and .updated_at < \"${cutoff}\") | .id"
+          )
+
+          if [ "${#ids[@]}" -eq 0 ]; then
+            echo "No untagged versions older than ${RETENTION_DAYS} days found."
+            exit 0
+          fi
+
+          echo "Found ${#ids[@]} version(s) to delete."
+          for id in "${ids[@]}"; do
+            echo "Deleting version ID ${id}..."
+            gh api -X DELETE "/users/${OWNER}/packages/container/${PACKAGE}/versions/${id}"
+          done
