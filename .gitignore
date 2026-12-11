@@ -1,2 +1,6 @@
 *.run
+*.key
+.local-keys/
 __pycache__/
+build.log
+gemini

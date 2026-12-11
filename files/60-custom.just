@@ -20,7 +20,7 @@ gnome-pure-toggle ACTION="toggle":
     set -euo pipefail
 
     action="{{ ACTION }}"
-    state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dakota-inspiron-5490"
+    state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dakota-nvidia-580-zfs"
     marker="$state_dir/gnome-pure"
     skip_schemas="org.gnome.desktop.background org.gnome.desktop.screensaver"
 
@@ -77,7 +77,7 @@ gnome-pure-toggle ACTION="toggle":
 enroll-nvidia-secure-boot-key:
     #!/usr/bin/bash
     set -euo pipefail
-    cert=/usr/lib/dakota-inspiron-5490/secure-boot/module-signing.der
+    cert=/usr/lib/dakota-nvidia-580-zfs/secure-boot/module-signing.der
     if [ ! -t 0 ]; then
         echo "Interactive terminal required" >&2
         exit 1
@@ -106,7 +106,7 @@ enroll-nvidia-secure-boot-key:
 nvidia-secure-boot-status:
     #!/usr/bin/bash
     set -uo pipefail
-    cert=/usr/lib/dakota-inspiron-5490/secure-boot/module-signing.der
+    cert=/usr/lib/dakota-nvidia-580-zfs/secure-boot/module-signing.der
     cn="$(openssl x509 -inform DER -in "$cert" -noout -subject -nameopt multiline | sed -n 's/^ *commonName *= *//p')"
     echo "Secure Boot:      $(mokutil --sb-state 2>/dev/null | head -n1)"
     echo "Kernel lockdown:  $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unavailable)"
@@ -133,23 +133,4 @@ nvidia-secure-boot-status:
         echo "nvidia module:    NOT loaded — see 'journalctl -k -b | grep -i -e nvidia -e lockdown'"
     fi
 
-# YubiKey (or another FIDO2 / OpenPGP card security key), for the logged-in
-# user. Each recipe shows the key's state and a menu; an ACTION runs one step
-# directly. Logic in /usr/libexec/dakota-inspiron-5490/yubikey-manage
-# (files/yubikey-manage), ported from lbssousa/security-key-omarchy and
-# lbssousa/omarchy-yubikey.
 
-# Sign in to sudo and polkit with the key (pam_u2f): ACTION = status, enable, disable, register, remove, pin-on, pin-off
-[group('YubiKey')]
-yubikey-u2f ACTION="":
-    @/usr/libexec/dakota-inspiron-5490/yubikey-manage u2f {{ ACTION }}
-
-# Import the OpenPGP key on the card into gpg: ACTION = status, import, trust, remove
-[group('YubiKey')]
-yubikey-gpg ACTION="":
-    @/usr/libexec/dakota-inspiron-5490/yubikey-manage gpg {{ ACTION }}
-
-# Copy the key's resident SSH keys into ~/.ssh: ACTION = status, import, host, remove
-[group('YubiKey')]
-yubikey-ssh ACTION="":
-    @/usr/libexec/dakota-inspiron-5490/yubikey-manage ssh {{ ACTION }}

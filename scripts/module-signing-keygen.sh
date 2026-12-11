@@ -33,9 +33,9 @@ prompt = no
 x509_extensions = ext
 
 [dn]
-O = lbssousa
-OU = dakota-inspiron-5490
-CN = dakota-inspiron-5490 module signing key
+O = asormanni
+OU = dakota-nvidia-580-zfs
+CN = dakota-nvidia-580-zfs module signing key
 
 [ext]
 basicConstraints = critical,CA:FALSE
