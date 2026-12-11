@@ -47,7 +47,7 @@ jobs:
             tag_suffix: ""
             base_arg_name: BASE_IMAGE
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Which stream tag this run publishes. Derived from the ref, not
       # hardcoded, so the same workflow file works unchanged on both
