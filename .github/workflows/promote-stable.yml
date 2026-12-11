@@ -20,12 +20,10 @@ name: Promote stable
 # on main and building as :testing.
 
 on:
-  schedule:
-    - cron: "0 6 * * 0" # Sundays 06:00 UTC
   workflow_dispatch: {}
 
 env:
-  IMAGE_NAME: ghcr.io/lbssousa/dakota-inspiron-5490
+  IMAGE_NAME: ghcr.io/asormanni/dakota-nvidia-580-zfs
 
 permissions:
   contents: read
@@ -40,8 +38,6 @@ jobs:
         include:
           - variant: standard
             tag_suffix: ""
-          - variant: gaming
-            tag_suffix: "-gaming"
     steps:
       - uses: actions/checkout@v4
 

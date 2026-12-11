@@ -17,24 +17,12 @@ name: Build and publish
 
 on:
   push:
-    branches: [main, next]
+    branches: [main]
   pull_request:
-  schedule:
-    # Daily at 13:00 UTC, matching upstream's own :testing build
-    # schedule (projectbluefin/dakota build.yml) rather than the weekly
-    # run this used to have. A schedule event always runs on the
-    # repository's default branch, so this fires only for main -> :next
-    # is driven by nightly-next-build.yml, which dispatches this
-    # workflow with --ref next (upstream does the same, for the same
-    # reason).
-    #
-    # This went daily for the first time; see the note below on what the
-    # periodic run is actually for.
-    - cron: "0 13 * * *"
   workflow_dispatch: {}
 
 env:
-  IMAGE_NAME: ghcr.io/lbssousa/dakota-inspiron-5490
+  IMAGE_NAME: ghcr.io/asormanni/dakota-nvidia-580-zfs
 
 # Separate queue per stream so a :next build can't sit behind — or
 # cancel — a :testing one. cancel-in-progress: false so a rebuild in
@@ -55,17 +43,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Standard variant — base pinned by the Containerfile's
-          # BASE_IMAGE default, so no override is passed here.
           - variant: standard
             tag_suffix: ""
             base_arg_name: BASE_IMAGE
-          # Gaming variant — mirrors the upstream dakota / dakota-gaming
-          # split (Open Gaming Collective/OGC kernel). Reuses the same
-          # Containerfile; only the base image + output tag differ.
-          - variant: gaming
-            tag_suffix: "-gaming"
-            base_arg_name: BASE_IMAGE_GAMING
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +83,7 @@ jobs:
           # official quay.io mirror and tagging it under the name the
           # short-name alias resolves to, so `podman build` finds it
           # locally and never touches the flaky registry.
-          for rel in 44 42; do
+          for rel in 44; do
             ref="registry.fedoraproject.org/fedora:${rel}"
             ok=
             for attempt in 1 2 3 4 5; do
@@ -161,7 +141,7 @@ jobs:
             "${secret[@]}" \
             --build-arg "ALLOW_UNSIGNED_MODULES=${ALLOW_UNSIGNED_MODULES:-0}" \
             --build-arg "BASE_IMAGE=${{ steps.base.outputs.base_image }}" \
-            --build-arg "IMAGE_NAME=dakota-inspiron-5490${{ matrix.tag_suffix }}" \
+            --build-arg "IMAGE_NAME=dakota-nvidia-580-zfs${{ matrix.tag_suffix }}" \
             --build-arg "IMAGE_TAG=${{ steps.stream.outputs.stream_tag }}" \
             --tag "${IMAGE_NAME}${{ matrix.tag_suffix }}:${{ steps.stream.outputs.stream_tag }}" \
             .
@@ -169,19 +149,6 @@ jobs:
       - name: Remove module signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/module-signing.key"
-
-      # The `ujust yubikey-*` recipes, run against the image just built
-      # (its gum, gpg, ssh and python3) with the security key stubbed;
-      # see tests/yubikey-manage-test.sh. Before the push, so a failure
-      # publishes nothing.
-      - name: Test the YubiKey recipes (${{ matrix.variant }})
-        run: |
-          shellcheck -x files/yubikey-manage tests/yubikey-manage-test.sh
-          podman run --rm --network none \
-            -v "$PWD/tests:/tests:ro" \
-            --entrypoint /usr/bin/bash \
-            "${IMAGE_NAME}${{ matrix.tag_suffix }}:${{ steps.stream.outputs.stream_tag }}" \
-            /tests/yubikey-manage-test.sh
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
