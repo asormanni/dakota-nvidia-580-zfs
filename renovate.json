@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "forkProcessing": "enabled",
+  "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["ghcr.io/projectbluefin/dakota"],
+      "matchCurrentValue": "testing",
+      "groupName": "dakota base image (:testing)",
+      "commitMessagePrefix": "chore(base):",
+      "automerge": true
+    }
+  ]
+}
