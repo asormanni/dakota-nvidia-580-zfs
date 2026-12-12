@@ -423,8 +423,13 @@ RUN set -eux; \
     cp -a /usr/share/icons/hicolor/512x512/apps/waydroid.png /out/usr/share/icons/hicolor/512x512/apps/; \
     cp -a /usr/share/metainfo/id.waydro.waydroid.metainfo.xml /out/usr/share/metainfo/; \
     cp -a /usr/share/polkit-1/actions/id.waydro.Container.policy /out/usr/share/polkit-1/actions/; \
-    sed -E 's/\bdev-binderfs\.mount\b//g' /usr/lib/systemd/system/waydroid-container.service \
-        > /out/usr/lib/systemd/system/waydroid-container.service
+    sed -E -e 's/\bdev-binderfs\.mount\b//g' -e '/ExecStartPre=.*binderfs/d' \
+        /usr/lib/systemd/system/waydroid-container.service \
+        > /out/usr/lib/systemd/system/waydroid-container.service; \
+    sed -i 's|opt_args = \["context=\\"system_u:object_r:waydroid_rootfs_t:s0\\""\]|opt_args = []|' \
+        /out/usr/lib/waydroid/tools/helpers/mount.py; \
+    python3 -m compileall -f /out/usr/lib/waydroid/tools/helpers/mount.py; \
+    python3 -O -m compileall -f /out/usr/lib/waydroid/tools/helpers/mount.py
 
 # ---------------------------------------------------------------------
 # final — Dakota + all payloads, baked into the image. /usr is
@@ -647,6 +652,8 @@ RUN set -eux; \
         if ldd "$f" | grep -q 'not found'; then ldd "$f" >&2; exit 1; fi; \
     done; \
     python3 -c 'import gbinder; print(gbinder.__file__)'; \
+    ! grep -q 'waydroid_rootfs_t' /usr/lib/waydroid/tools/helpers/mount.py; \
+    ! grep -q 'binderfs' /usr/lib/systemd/system/waydroid-container.service; \
     waydroid --version
 
 RUN bootc container lint
