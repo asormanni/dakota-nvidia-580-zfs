@@ -87,6 +87,25 @@ Dakota boots with `lockdown=integrity`, so the kernel refuses any out-of-tree mo
 
    Look for `NVIDIA key MOK: enrolled` and `Kernel keyring: key loaded at boot` (in a VM without an NVIDIA GPU passed through, `zfs` and `spl` will load while `nvidia` will stay unloaded).
 
+## Waydroid
+
+1. Initialize Waydroid once as root (e.g. `sudo waydroid init`, or `sudo waydroid init -s GAPPS`).
+2. Launch the UI as your **normal user** (without `sudo`, so it connects to your Wayland session socket):
+
+   ```bash
+   waydroid show-full-ui
+   ```
+
+3. **If running inside a VM** without 3D hardware acceleration (symptom: the session starts, but the screen stays black), enable SwiftShader software rendering in `/var/lib/waydroid/waydroid_base.prop` and restart the container service:
+
+   ```bash
+   sudo tee -a /var/lib/waydroid/waydroid_base.prop <<'EOF'
+   ro.hardware.gralloc=default
+   ro.hardware.egl=swiftshader
+   EOF
+   sudo systemctl restart waydroid-container
+   ```
+
 ## Automated Updates & CI
 
 All updates and rebuilds are handled directly by GitHub Actions workflows (no external bot required):
