@@ -50,15 +50,39 @@ Layered on top of `ghcr.io/projectbluefin/dakota:testing` (or `dakota-gaming:tes
 
    For an unsigned local test build (modules will not load under `lockdown=integrity`), pass `--build-arg ALLOW_UNSIGNED_MODULES=1`.
 
-## Secure Boot / MOK Enrollment
+## Switching & Secure Boot / MOK Enrollment
 
-Dakota boots with `lockdown=integrity` even when Secure Boot is disabled, so the kernel refuses unsigned modules. After switching to an image built with your key, enroll the MOK certificate once:
+Dakota boots with `lockdown=integrity`, so the kernel refuses any out-of-tree module (`nvidia*.ko`, `spl.ko`, `zfs.ko`) unless its signing key is present in the kernel's trusted `.machine` keyring at boot.
 
-```bash
-ujust enroll-nvidia-secure-boot-key
-```
+1. **Switch to the image and reboot first** (so the `ujust` recipe and the MOK certificate `/usr/lib/dakota-nvidia-580-zfs/secure-boot/module-signing.der` are present on the system):
 
-Then reboot and complete the enrollment in MokManager.
+   ```bash
+   sudo bootc switch ghcr.io/asormanni/dakota-nvidia-580-zfs:testing
+   systemctl reboot
+   ```
+
+2. **Enroll both Secure Boot / MOK keys** (Dakota's key and `dakota-nvidia-580-zfs module signing key`, both queued with password `dakota`):
+
+   ```bash
+   ujust enroll-nvidia-secure-boot-key
+   systemctl reboot
+   ```
+
+3. **Complete enrollment in MokManager** on the next boot: choose **Enroll MOK** → **Continue** → **Yes** → enter password `dakota` → **Reboot**.
+
+4. **Ensure UEFI boots via `shimx64.efi` with Secure Boot enabled**:
+   - Check `efibootmgr -v` to verify the active boot entry points to `\EFI\dakota\shimx64.efi`.
+   - Enable **Secure Boot** in UEFI/BIOS (or use an OVMF `secboot` firmware with Secure Boot enabled in VMs). With Secure Boot disabled, firmware/shim may fail to propagate enrolled MOKs into the kernel's `.machine` keyring (and `mokutil --trust-mok` can fail with `Failed to delete MokListTrusted state`), causing `modprobe` to reject signed modules with `lockdown: modprobe: unsigned module loading is restricted`.
+
+5. **Verify the status** after booting:
+
+   ```bash
+   ujust nvidia-secure-boot-status
+   modinfo -F signer zfs spl nvidia
+   lsmod | grep -E 'nvidia|zfs'
+   ```
+
+   Look for `NVIDIA key MOK: enrolled` and `Kernel keyring: key loaded at boot` (in a VM without an NVIDIA GPU passed through, `zfs` and `spl` will load while `nvidia` will stay unloaded).
 
 ## Automated Updates & CI
 
