@@ -20,6 +20,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out (used by automated update workflows)"
+        required: false
+        type: string
+        default: ""
 
 env:
   IMAGE_NAME: ghcr.io/asormanni/dakota-nvidia-580-zfs
@@ -48,6 +55,8 @@ jobs:
             base_arg_name: BASE_IMAGE
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
 
       # Which stream tag this run publishes. Derived from the ref, not
       # hardcoded, so the same workflow file works unchanged on both
