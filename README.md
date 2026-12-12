@@ -25,6 +25,9 @@ Layered on top of `ghcr.io/projectbluefin/dakota:testing` (or `dakota-gaming:tes
   - *Scope note:* OpenZFS is provided for data pools, `/var/home` datasets, Incus/QEMU storage, and `zfs send | zfs receive` workflows. **ZFS on Root** (booting `/` from ZFS via initramfs) is not included.
 - **FUSE 2 (`libfuse.so.2`)**
   - Provided for legacy type-2 AppImages, delegating mounts to Dakota's setuid `/usr/bin/fusermount3`.
+- **Waydroid (`1.6.3`)**
+  - Packaged from Fedora 44 (`waydroid`, `python3-gbinder`, `libgbinder`, `libglibutil`, and LXC CLI tools) into Dakota's multiarch layout (`/usr/lib/x86_64-linux-gnu` and `/usr/lib/python3.14/site-packages`).
+  - Uses Dakota's built-in `CONFIG_ANDROID_BINDER_IPC_RUST` devices (`/dev/binder`, `/dev/hwbinder`, `/dev/vndbinder`), with `waydroid-container.service` enabled via systemd symlink.
 - **Utility `ujust` Recipes (`files/60-custom.just`)**
   - `ujust enroll-nvidia-secure-boot-key` — enrolls Dakota's Secure Boot key and this image's MOK certificate (`dakota-nvidia-580-zfs module signing key`).
   - `ujust nvidia-secure-boot-status` — checks Secure Boot, kernel lockdown, MOK enrollment, and loaded module status.

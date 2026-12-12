@@ -380,6 +380,53 @@ RUN dnf install -y fuse-libs && dnf clean all && \
     ln -s libfuse.so.2.9.9 /out/usr/lib/x86_64-linux-gnu/libfuse.so.2
 
 # ---------------------------------------------------------------------
+# waydroid-builder — packages Waydroid, python3-gbinder, libgbinder,
+# libglibutil, and the LXC CLI tools from Fedora 44 into Dakota's
+# multiarch layout (/usr/lib/x86_64-linux-gnu and
+# /usr/lib/python3.14/site-packages). Dakota's kernel already enables
+# CONFIG_ANDROID_BINDER_IPC_RUST=y with built-in binder devices and
+# ships Python 3.14, liblxc.so.1.8.0, dnsmasq, nft, and iptables.
+# ---------------------------------------------------------------------
+FROM fedora:44 AS waydroid-builder
+RUN set -eux; \
+    dnf install -y waydroid lxc && dnf clean all; \
+    mkdir -p \
+        /out/usr/bin \
+        /out/usr/lib \
+        /out/usr/lib/x86_64-linux-gnu \
+        /out/usr/lib/python3.14/site-packages \
+        /out/usr/lib/systemd/system \
+        /out/usr/libexec/lxc \
+        /out/usr/share/applications \
+        /out/usr/share/dbus-1/system-services \
+        /out/usr/share/dbus-1/system.d \
+        /out/usr/share/desktop-directories \
+        /out/usr/share/icons/hicolor/512x512/apps \
+        /out/usr/share/lxc \
+        /out/usr/share/metainfo \
+        /out/usr/share/polkit-1/actions \
+        /out/etc/lxc \
+        /out/etc/xdg/menus/applications-merged; \
+    cp -a /usr/bin/waydroid /usr/bin/lxc-* /out/usr/bin/; \
+    cp -a /usr/lib/waydroid /out/usr/lib/; \
+    cp -a /usr/lib64/libgbinder.so* /usr/lib64/libglibutil.so* /out/usr/lib/x86_64-linux-gnu/; \
+    cp -a /usr/lib64/python3.14/site-packages/gbinder* /out/usr/lib/python3.14/site-packages/; \
+    cp -a /usr/libexec/lxc/lxc-containers /usr/libexec/lxc/lxc-monitord \
+        /usr/libexec/lxc/lxc-net /usr/libexec/lxc/lxc-user-nic /out/usr/libexec/lxc/; \
+    cp -a /usr/share/lxc/lxc.functions /out/usr/share/lxc/; \
+    cp -a /etc/lxc/default.conf /out/etc/lxc/; \
+    cp -a /etc/xdg/menus/applications-merged/waydroid.menu /out/etc/xdg/menus/applications-merged/; \
+    cp -a /usr/share/applications/Waydroid.desktop /usr/share/applications/waydroid.*.desktop /out/usr/share/applications/; \
+    cp -a /usr/share/dbus-1/system-services/id.waydro.Container.service /out/usr/share/dbus-1/system-services/; \
+    cp -a /usr/share/dbus-1/system.d/id.waydro.Container.conf /out/usr/share/dbus-1/system.d/; \
+    cp -a /usr/share/desktop-directories/waydroid.directory /out/usr/share/desktop-directories/; \
+    cp -a /usr/share/icons/hicolor/512x512/apps/waydroid.png /out/usr/share/icons/hicolor/512x512/apps/; \
+    cp -a /usr/share/metainfo/id.waydro.waydroid.metainfo.xml /out/usr/share/metainfo/; \
+    cp -a /usr/share/polkit-1/actions/id.waydro.Container.policy /out/usr/share/polkit-1/actions/; \
+    sed -E 's/\bdev-binderfs\.mount\b//g' /usr/lib/systemd/system/waydroid-container.service \
+        > /out/usr/lib/systemd/system/waydroid-container.service
+
+# ---------------------------------------------------------------------
 # final — Dakota + all payloads, baked into the image. /usr is
 # writable during the build (it only becomes read-only at runtime via
 # composefs), so writing straight into it — including overwriting the
@@ -396,6 +443,8 @@ ARG IMAGE_TAG
 COPY --from=kernel-headers /kernel-version /kernel-version
 COPY --from=module-signer /out/ /
 COPY --from=libfuse2-builder /out/usr/ /usr/
+COPY --from=waydroid-builder /out/ /
+RUN ln -sf ../waydroid-container.service /usr/lib/systemd/system/multi-user.target.wants/waydroid-container.service
 COPY files/nvidia-blacklist-nouveau.conf /usr/lib/modprobe.d/nvidia-blacklist-nouveau.conf
 
 # Module options for nvidia.ko / nvidia-drm.ko, applied at load time.
@@ -587,5 +636,17 @@ RUN set -eux; \
     fi; \
     [ "$(readlink -f /usr/bin/fusermount)" = /usr/bin/fusermount3 ]; \
     test -u /usr/bin/fusermount3
+
+# Waydroid: verify LXC CLI, gbinder C extension, and waydroid CLI resolve against the base.
+RUN set -eux; \
+    for f in /usr/bin/lxc-start /usr/bin/lxc-attach /usr/bin/lxc-info \
+             /usr/lib/x86_64-linux-gnu/libgbinder.so.1 \
+             /usr/lib/x86_64-linux-gnu/libglibutil.so.1 \
+             /usr/lib/python3.14/site-packages/gbinder.cpython-314-x86_64-linux-gnu.so; do \
+        test -e "$f"; \
+        if ldd "$f" | grep -q 'not found'; then ldd "$f" >&2; exit 1; fi; \
+    done; \
+    python3 -c 'import gbinder; print(gbinder.__file__)'; \
+    waydroid --version
 
 RUN bootc container lint
