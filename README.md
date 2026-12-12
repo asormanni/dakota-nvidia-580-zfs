@@ -6,7 +6,7 @@ A custom downstream [bootc](https://containers.github.io/bootc/) OCI image built
 
 This repository is a fork of **[`lbssousa/dakota-nvidia-580`](https://github.com/lbssousa/dakota-nvidia-580)** by **Laércio de Sousa**, adapted to strip out hardware-specific tweaks (Dell Inspiron 5490 fingerprint/YubiKey/fish/printing patches) and integrate **OpenZFS** alongside the NVIDIA 580 driver.
 
-Because published Bluefin Dakota images do not ship `/usr/lib/modules/<kver>/build` and boot with `lockdown=integrity`, compiling out-of-tree kernel modules downstream requires reconstructing the kernel build tree, extracting `Module.symvers`, verifying `struct module` ABI layout against `vmlinux` BTF, and signing every `.ko` with a MOK certificate. For the full technical deep-dive on how this mechanism works, refer to the original repository:
+Because published Bluefin Dakota images do not ship `/usr/lib/modules/<kver>/build` and boot with `lockdown=integrity`, compiling out-of-tree kernel modules downstream requires reconstructing the kernel build tree, extracting `vmlinux` from `vmlinuz` when uncompressed `vmlinux` is omitted (`scripts/extract-vmlinux.py`), extracting `Module.symvers`, verifying `struct module` ABI layout against `vmlinux` BTF, and signing every `.ko` with a MOK certificate. For the full technical deep-dive on how this mechanism works, refer to the original repository:
 - **[`lbssousa/dakota-nvidia-580`](https://github.com/lbssousa/dakota-nvidia-580)**
 - **[`projectbluefin/dakota`](https://github.com/projectbluefin/dakota)** ([Documentation](https://docs.projectbluefin.io/dakota/))
 
@@ -59,6 +59,15 @@ ujust enroll-nvidia-secure-boot-key
 ```
 
 Then reboot and complete the enrollment in MokManager.
+
+## Automated Updates & CI
+
+All updates and rebuilds are handled directly by GitHub Actions workflows (no external bot required):
+
+- **Base image updates (`.github/workflows/base-image-update.yml`)** — runs daily at `04:17 UTC` (and on `workflow_dispatch`), checks `ghcr.io/projectbluefin/dakota:testing` via `skopeo inspect`, updates `ARG BASE_IMAGE` in `Containerfile` when a new digest is published, and triggers `build.yml` via `workflow_call`.
+- **NVIDIA 580.x driver updates (`.github/workflows/nvidia-driver-update.yml`)** — runs daily at `07:23 UTC` (and on `workflow_dispatch`), tracks only the pinned `580.x` legacy branch (newer major branches such as `590`/`610` are only logged in the summary and never applied), updates `ARG NVIDIA_VERSION` in `Containerfile` when a new release is downloadable, and triggers `build.yml` via `workflow_call`.
+- **Build & publish (`.github/workflows/build.yml`)** — builds the OCI image, verifies module ABI compatibility, signs kernel modules, pushes `:testing` to GHCR, signs with `cosign`, and attests an SPDX SBOM.
+- **Stable promotion (`.github/workflows/promote-stable.yml`)** — weekly retag of the verified `:testing` digest to `:stable`.
 
 ## Licensing
 

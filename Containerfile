@@ -141,6 +141,7 @@ FROM ${BASE_IMAGE} AS dakota-base
 # ---------------------------------------------------------------------
 FROM dakota-base AS kernel-headers
 COPY scripts/kernel_elf.py /kernel_elf.py
+COPY scripts/extract-vmlinux.py /extract-vmlinux.py
 COPY scripts/module-abi.py /module-abi.py
 COPY scripts/gen-module-symvers.py /gen-module-symvers.py
 RUN set -eux; \
@@ -155,6 +156,10 @@ RUN set -eux; \
         exit 1; \
     fi; \
     cp "/usr/lib/modules/$kver/config" /kernel-config; \
+    if [ ! -f "/usr/lib/modules/$kver/vmlinux" ]; then \
+        python3 /extract-vmlinux.py "/usr/lib/modules/$kver/vmlinuz" \
+            "/usr/lib/modules/$kver/vmlinux"; \
+    fi; \
     python3 /module-abi.py extract "$kver" \
         "/usr/lib/modules/$kver/vmlinux" /kernel-module-abi.json; \
     python3 /gen-module-symvers.py "/usr/lib/modules/$kver" /kernel-module-symvers
