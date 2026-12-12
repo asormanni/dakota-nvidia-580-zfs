@@ -76,9 +76,9 @@ ARG IMAGE_TAG=testing
 # and "next" both change content over time). The NVIDIA module below is
 # compiled against this exact image's kernel; if the digest changes
 # without a rebuild, the result is a new kernel paired with a stale .ko
-# (it won't load, or worse, it loads and is unstable). Renovate
-# (renovate.json) opens a PR when either digest below changes; CI builds
-# both variants from that PR.
+# (it won't load, or worse, it loads and is unstable). The
+# .github/workflows/base-image-update.yml workflow checks daily for a
+# new digest on BASE_IMAGE, updates this file, and triggers build.yml.
 #
 # On `main` both pins track the upstream :testing images. On the `next`
 # branch they track :next instead (GNOME rolling master), which is what
