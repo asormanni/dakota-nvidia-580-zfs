@@ -39,7 +39,7 @@
 # list the notebook's Pascal MX230 as current) is not: the kernel-7.x
 # workarounds in scripts/build-nvidia.sh would need re-deriving. The
 # watcher therefore reports a newer branch without ever proposing it.
-ARG NVIDIA_VERSION=580.196.07
+ARG NVIDIA_VERSION=580.196.11
 ARG ZFS_VERSION=2.4.5
 
 # Identity this downstream image reports as, in place of the upstream
