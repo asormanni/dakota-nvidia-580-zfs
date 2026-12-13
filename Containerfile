@@ -98,7 +98,7 @@ ARG IMAGE_TAG=testing
 # Containerfile changes needed. Keeping both pins here, not only in
 # the workflow, gives Renovate a single place to bump digests in.
 # ---------------------------------------------------------------------
-ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:81fc333519f933f7d2d904219563bdc431aeade8af06e1e1646ba75fdadd5dc6
+ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:516261d51029307b611dd084404b63b6edc969f091dc4ea724e36350d67325a1
 ARG BASE_IMAGE_GAMING=ghcr.io/projectbluefin/dakota-gaming:testing@sha256:eaba6dc03f30db9122e5aa4e2f32d6bc3e8e725e518786f9baf48114a9828fa3
 # ^ resolved via (re-run before every build — these drift):
 #   skopeo inspect docker://ghcr.io/projectbluefin/dakota:testing | jq -r .Digest
