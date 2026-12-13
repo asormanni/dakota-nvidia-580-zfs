@@ -1,0 +1,225 @@
+name: Check and build updates
+
+# Runs daily (and on demand) to check all three upstream dependencies
+# in sequence:
+#   1. Dakota base image digest (ARG BASE_IMAGE)
+#   2. NVIDIA legacy driver in the pinned 580.x branch (ARG NVIDIA_VERSION)
+#   3. OpenZFS latest stable release (ARG ZFS_VERSION)
+#
+# If ANY of the three changed (logical OR), Containerfile is updated once
+# on main and build.yml is invoked once via workflow_call, which builds,
+# verifies, signs, and pushes the image to GHCR.
+
+on:
+  schedule:
+    - cron: "37 11 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+concurrency:
+  group: check-updates-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  NVIDIA_INDEX: "https://download.nvidia.com/XFree86/Linux-x86_64/"
+  NVIDIA_DOWNLOAD: "https://us.download.nvidia.com/XFree86/Linux-x86_64"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      updated: ${{ steps.commit.outputs.updated }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Check base image
+        id: base
+        run: |
+          set -euo pipefail
+
+          current_full="$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile | head -n1)"
+          if [ -z "$current_full" ] || [[ "$current_full" != *@sha256:* ]]; then
+            echo "::error::Could not parse ARG BASE_IMAGE digest from Containerfile: ${current_full}"
+            exit 1
+          fi
+
+          image_ref="${current_full%%@sha256:*}"
+          current_digest="sha256:${current_full#*@sha256:}"
+          latest_digest="$(skopeo inspect --retry-times 3 "docker://${image_ref}" | jq -r '.Digest')"
+          if [[ ! "$latest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Unexpected digest from skopeo inspect: ${latest_digest}"
+            exit 1
+          fi
+
+          echo "Base image (${image_ref}): ${current_digest} -> ${latest_digest}"
+          if [ "$latest_digest" = "$current_digest" ]; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=up to date (\`${current_digest:0:19}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          sed -i "s|^ARG BASE_IMAGE=.*$|ARG BASE_IMAGE=${image_ref}@${latest_digest}|" Containerfile
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "status=\`${current_digest:0:19}\` -> \`${latest_digest:0:19}\`" >> "$GITHUB_OUTPUT"
+          echo "summary_item=base(${latest_digest:0:14})" >> "$GITHUB_OUTPUT"
+
+      - name: Check NVIDIA driver (pinned branch)
+        id: nvidia
+        run: |
+          set -euo pipefail
+
+          current="$(sed -n 's/^ARG NVIDIA_VERSION=//p' Containerfile | head -n1)"
+          if [ -z "$current" ]; then
+            echo "::error::Could not read ARG NVIDIA_VERSION from Containerfile."
+            exit 1
+          fi
+          branch="${current%%.*}"
+
+          curl -fsSL --retry 3 --retry-delay 5 "$NVIDIA_INDEX" -o index.html
+          grep -oE "href=['\"][0-9]+\.[0-9]+(\.[0-9]+)?/['\"]" index.html \
+            | sed -E "s|href=['\"]||; s|/['\"]$||" \
+            | sort -uV > versions.txt
+
+          if [ ! -s versions.txt ]; then
+            echo "::error::Parsed zero versions out of ${NVIDIA_INDEX}."
+            exit 1
+          fi
+
+          latest="$(grep -E "^${branch}\." versions.txt | tail -n1)" || latest=""
+          if [ -z "$latest" ]; then
+            echo "::error::No ${branch}.x releases found in index."
+            exit 1
+          fi
+          newest_branch="$(cut -d. -f1 versions.txt | sort -un | tail -n1)"
+          echo "NVIDIA (${branch}.x): pinned=${current}, latest=${latest}, newest_branch=${newest_branch}"
+
+          if [ "$latest" = "$current" ]; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=up to date (\`${current}\`, newest branch: \`${newest_branch}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" != "$latest" ]; then
+            echo "::warning::Newest listed ${branch}.x release (${latest}) sorts older than ${current}; skipping."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=skipped (${latest} < ${current})" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! curl -fsI "${NVIDIA_DOWNLOAD}/${latest}/NVIDIA-Linux-x86_64-${latest}.run" -o /dev/null; then
+            echo "::warning::${latest} is listed but its x86_64 installer is not downloadable yet; retrying on next run."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=installer not ready (\`${latest}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          sed -i "s|^ARG NVIDIA_VERSION=.*$|ARG NVIDIA_VERSION=${latest}|" Containerfile
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "status=\`${current}\` -> \`${latest}\` (newest branch: \`${newest_branch}\`)" >> "$GITHUB_OUTPUT"
+          echo "summary_item=nvidia(${latest})" >> "$GITHUB_OUTPUT"
+
+      - name: Check OpenZFS release
+        id: zfs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          current="$(sed -n 's/^ARG ZFS_VERSION=//p' Containerfile | head -n1)"
+          if [ -z "$current" ]; then
+            echo "::error::Could not read ARG ZFS_VERSION from Containerfile."
+            exit 1
+          fi
+
+          tag="$(curl -fsSL --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/openzfs/zfs/releases/latest" \
+            | jq -r '.tag_name')"
+          latest="${tag#zfs-}"
+          if [[ ! "$latest" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Unexpected OpenZFS release tag: ${tag}"
+            exit 1
+          fi
+
+          echo "OpenZFS: pinned=${current}, latest=${latest}"
+          if [ "$latest" = "$current" ]; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=up to date (\`${current}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" != "$latest" ]; then
+            echo "::warning::Latest OpenZFS release (${latest}) sorts older than ${current}; skipping."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=skipped (${latest} < ${current})" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          tarball_url="https://github.com/openzfs/zfs/releases/download/zfs-${latest}/zfs-${latest}.tar.gz"
+          if ! curl -fsIL "$tarball_url" -o /dev/null; then
+            echo "::warning::OpenZFS ${latest} tarball is not downloadable yet; retrying on next run."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=tarball not ready (\`${latest}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          sed -i "s|^ARG ZFS_VERSION=.*$|ARG ZFS_VERSION=${latest}|" Containerfile
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "status=\`${current}\` -> \`${latest}\`" >> "$GITHUB_OUTPUT"
+          echo "summary_item=zfs(${latest})" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push updates
+        id: commit
+        run: |
+          set -euo pipefail
+
+          {
+            echo "### Dependency check"
+            echo
+            echo "| Component | Status |"
+            echo "| --- | --- |"
+            echo "| Base image | ${{ steps.base.outputs.status }} |"
+            echo "| NVIDIA driver | ${{ steps.nvidia.outputs.status }} |"
+            echo "| OpenZFS | ${{ steps.zfs.outputs.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${{ steps.base.outputs.updated }}" != "true" ] && \
+             [ "${{ steps.nvidia.outputs.updated }}" != "true" ] && \
+             [ "${{ steps.zfs.outputs.updated }}" != "true" ]; then
+            echo "No updates available."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --quiet -- Containerfile; then
+            echo "::error::Update flagged, but Containerfile did not change."
+            exit 1
+          fi
+
+          parts=()
+          [ -n "${{ steps.base.outputs.summary_item }}" ] && parts+=("${{ steps.base.outputs.summary_item }}")
+          [ -n "${{ steps.nvidia.outputs.summary_item }}" ] && parts+=("${{ steps.nvidia.outputs.summary_item }}")
+          [ -n "${{ steps.zfs.outputs.summary_item }}" ] && parts+=("${{ steps.zfs.outputs.summary_item }}")
+          msg="chore(deps): update $(IFS=', '; echo "${parts[*]}")"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "$msg"
+          git push origin HEAD:main
+
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.updated == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: main
+    secrets: inherit

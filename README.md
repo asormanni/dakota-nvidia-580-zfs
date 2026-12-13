@@ -110,10 +110,13 @@ Dakota boots with `lockdown=integrity`, so the kernel refuses any out-of-tree mo
 
 All updates and rebuilds are handled directly by GitHub Actions workflows (no external bot required):
 
-- **Base image updates (`.github/workflows/base-image-update.yml`)** — runs daily at `04:17 UTC` (and on `workflow_dispatch`), checks `ghcr.io/projectbluefin/dakota:testing` via `skopeo inspect`, updates `ARG BASE_IMAGE` in `Containerfile` when a new digest is published, and triggers `build.yml` via `workflow_call`.
-- **NVIDIA 580.x driver updates (`.github/workflows/nvidia-driver-update.yml`)** — runs daily at `07:23 UTC` (and on `workflow_dispatch`), tracks only the pinned `580.x` legacy branch (newer major branches such as `590`/`610` are only logged in the summary and never applied), updates `ARG NVIDIA_VERSION` in `Containerfile` when a new release is downloadable, and triggers `build.yml` via `workflow_call`.
+- **Unified dependency check (`.github/workflows/check-updates.yml`)** — runs daily at `11:37 UTC` (and on `workflow_dispatch`), checking all three upstream dependencies in sequence:
+  1. `ghcr.io/projectbluefin/dakota:testing` digest (`ARG BASE_IMAGE`) via `skopeo inspect`;
+  2. NVIDIA legacy `580.x` driver releases (`ARG NVIDIA_VERSION`, ignoring newer major branches such as `590`/`610`/`620`);
+  3. OpenZFS stable releases (`ARG ZFS_VERSION`) via GitHub releases API.
+  If any of the three changed (logical OR), it commits the updated `Containerfile` to `main` and triggers `build.yml` once via `workflow_call`.
 - **Build & publish (`.github/workflows/build.yml`)** — builds the OCI image, verifies module ABI compatibility, signs kernel modules, pushes `:testing` to GHCR, signs with `cosign`, and attests an SPDX SBOM.
-- **Stable promotion (`.github/workflows/promote-stable.yml`)** — weekly retag of the verified `:testing` digest to `:stable`.
+- **Stable promotion (`.github/workflows/promote-stable.yml`)** — manual (`workflow_dispatch`) retag of a verified `:testing` digest to `:stable`.
 
 ## Licensing
 
