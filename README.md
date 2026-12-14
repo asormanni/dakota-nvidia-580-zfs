@@ -14,7 +14,7 @@ Because published Bluefin Dakota images do not ship `/usr/lib/modules/<kver>/bui
 
 Layered on top of `ghcr.io/projectbluefin/dakota:testing` (or `dakota-gaming:testing`):
 
-- **NVIDIA Proprietary Driver (`580.196.07` legacy branch)**
+- **NVIDIA Proprietary Driver (`580.xxx` legacy branch)**
   - Kernel modules: `nvidia.ko`, `nvidia-uvm.ko`, `nvidia-modeset.ko`, `nvidia-drm.ko`, `nvidia-peermem.ko` (signed with this repository's MOK key).
   - Userspace libraries and utilities (`nvidia-smi`, EGL/GBM/Vulkan/GLX integration installed into Dakota's `/usr/lib/x86_64-linux-gnu` multiarch directory).
   - Boot configuration: `nouveau`/`simpledrm` blacklisting (`30-nvidia.toml`), `nvidia-device-nodes.service`, udev rules, and suspend/hibernate integration.
@@ -27,7 +27,7 @@ Layered on top of `ghcr.io/projectbluefin/dakota:testing` (or `dakota-gaming:tes
   - Provided for legacy type-2 AppImages, delegating mounts to Dakota's setuid `/usr/bin/fusermount3`.
 - **Waydroid (`1.6.3`)**
   - Packaged from Fedora 44 (`waydroid`, `python3-gbinder`, `libgbinder`, `libglibutil`, and LXC CLI tools) into Dakota's multiarch layout (`/usr/lib/x86_64-linux-gnu` and `/usr/lib/python3.14/site-packages`).
-  - Uses Dakota's built-in `CONFIG_ANDROID_BINDER_IPC_RUST` devices (`/dev/binder`, `/dev/hwbinder`, `/dev/vndbinder`), with `waydroid-container.service` enabled via systemd symlink.
+  - Uses Dakota's built-in `CONFIG_ANDROID_BINDER_IPC_RUST` devices (`/dev/binder`, `/dev/hwbinder`, `/dev/vndbinder`), with `waydroid-container.service` enabled via systemd symlink (stripping Fedora's SELinux `context=` mount option and `binderfs` `ExecStartPre`).
 - **Utility `ujust` Recipes (`files/60-custom.just`)**
   - `ujust enroll-nvidia-secure-boot-key` — enrolls Dakota's Secure Boot key and this image's MOK certificate (`dakota-nvidia-580-zfs module signing key`).
   - `ujust nvidia-secure-boot-status` — checks Secure Boot, kernel lockdown, MOK enrollment, and loaded module status.
@@ -106,6 +106,21 @@ Dakota boots with `lockdown=integrity`, so the kernel refuses any out-of-tree mo
    sudo systemctl restart waydroid-container
    ```
 
+## Testing in an Incus VM
+
+When booting an installer ISO in an Incus VM, the Web UI may attach the ISO over `usb`, which can trigger write-protected media errors during boot/installation. Switch the ISO device bus to `virtio-scsi` from the CLI:
+
+```bash
+incus config device set <vm-name> <iso-device> io.bus=virtio-scsi
+```
+
+If an installer still requires a true optical CD-ROM drive (`media=cdrom`), remove the `disk` device and attach it via `raw.qemu` (`scsi-cd`) while the VM is stopped:
+
+```bash
+incus config device remove <vm-name> <iso-device>
+incus config set <vm-name> raw.qemu="-drive file=/path/to/image.iso,if=none,id=cd0,media=cdrom,readonly=on -device scsi-cd,drive=cd0,bootindex=0"
+```
+
 ## Automated Updates & CI
 
 All updates and rebuilds are handled directly by GitHub Actions workflows (no external bot required):
@@ -117,6 +132,7 @@ All updates and rebuilds are handled directly by GitHub Actions workflows (no ex
   If any of the three changed (logical OR), it commits the updated `Containerfile` to `main` and triggers `build.yml` once via `workflow_call`.
 - **Build & publish (`.github/workflows/build.yml`)** — builds the OCI image, verifies module ABI compatibility, signs kernel modules, pushes `:testing` to GHCR, signs with `cosign`, and attests an SPDX SBOM.
 - **Stable promotion (`.github/workflows/promote-stable.yml`)** — manual (`workflow_dispatch`) retag of a verified `:testing` digest to `:stable`.
+- **GHCR cleanup (`.github/workflows/cleanup-ghcr.yml`)** — runs weekly on Sundays at `04:00 UTC` to prune untagged GHCR package versions older than 30 days.
 
 ## Licensing
 
@@ -126,5 +142,6 @@ All updates and rebuilds are handled directly by GitHub Actions workflows (no ex
   - **OpenZFS** (CDDL 1.0)
   - **NVIDIA Linux Graphics Driver** (NVIDIA Software License, proprietary)
   - **FUSE 2 (`fuse-libs`)** (LGPLv2.1)
+  - **Waydroid / LXC / `libgbinder` / `libglibutil`** (GPLv3 / LGPLv2.1 / BSD-3-Clause)
 
   Note that combining CDDL-licensed OpenZFS kernel modules with the GPLv2 Linux kernel and proprietary NVIDIA drivers in a redistributed binary image has well-known license-compatibility considerations (CDDL vs. GPLv2). If you build this image for personal use, redistribution clauses do not apply; if you distribute pre-built images publicly, ensure you are comfortable with the licensing implications of each included component.
