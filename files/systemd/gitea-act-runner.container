@@ -1,0 +1,34 @@
+[Unit]
+Description=Gitea act_runner (unprivileged rootless Podman)
+After=network-online.target podman.socket
+Wants=network-online.target
+Requires=podman.socket
+
+[Container]
+ContainerName=gitea-act-runner
+Image=docker.io/gitea/act_runner:latest
+Pull=newer
+AutoUpdate=registry
+
+UserNS=keep-id
+DropCapability=ALL
+NoNewPrivileges=true
+# Relax only SELinux MCS labeling so the container can access podman.sock
+# without --privileged.
+SecurityLabelDisable=true
+
+Environment=HOME=/data
+Environment=XDG_CACHE_HOME=/data/.cache
+Environment=GITEA_RUNNER_NAME=%H-podman
+Environment=GITEA_RUNNER_LABELS=ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+
+Volume=gitea-runner-data.volume:/data
+Volume=%t/podman/podman.sock:/var/run/docker.sock
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
