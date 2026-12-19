@@ -62,6 +62,8 @@ if podman run --rm --userns=keep-id -v "${volume_mount}" --entrypoint /bin/sh "$
 fi
 
 env_args=(
+    -e "HOME=/data"
+    -e "XDG_CACHE_HOME=/data/.cache"
     -e "GITEA_RUNNER_NAME=${runner_name}"
     -e "GITEA_RUNNER_LABELS=${runner_labels}"
 )
