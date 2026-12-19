@@ -67,6 +67,7 @@ ARG ZFS_VERSION=2.4.5
 # The `next` branch overrides this to "next" and repins the two base
 # digests below to the upstream :next images, so the two streams
 # differ by nothing but these three ARG values.
+ARG IMAGE_REGISTRY=ghcr.io
 ARG IMAGE_NAME=dakota-nvidia-580-zfs
 ARG IMAGE_VENDOR=asormanni
 ARG IMAGE_TAG=testing
@@ -441,6 +442,7 @@ RUN set -eux; \
 # ---------------------------------------------------------------------
 FROM dakota-base
 
+ARG IMAGE_REGISTRY
 ARG IMAGE_NAME
 ARG IMAGE_VENDOR
 ARG IMAGE_TAG
@@ -564,7 +566,7 @@ RUN set -eux; \
         -e "s|^IMAGE_NAME=.*|IMAGE_NAME=\"${IMAGE_NAME}\"|" \
         -e "s|^IMAGE_VENDOR=.*|IMAGE_VENDOR=\"${IMAGE_VENDOR}\"|" \
         -e "s|^IMAGE_TAG=.*|IMAGE_TAG=\"${IMAGE_TAG}\"|" \
-        -e "s|^IMAGE_REF=.*|IMAGE_REF=\"ostree-image-signed:docker://ghcr.io/${IMAGE_VENDOR}/${IMAGE_NAME}\"|" \
+        -e "s|^IMAGE_REF=.*|IMAGE_REF=\"ostree-image-signed:docker://${IMAGE_REGISTRY}/${IMAGE_VENDOR}/${IMAGE_NAME}\"|" \
         /etc/os-release
 
 # The actual fix for uwelcome's banner (the os-release rewrite above
@@ -578,8 +580,8 @@ RUN set -eux; \
     image_flavor="nvidia-580-zfs"; \
     case "${IMAGE_NAME}" in *-gaming) image_flavor="nvidia-580-zfs-gaming" ;; esac; \
     mkdir -p /usr/share/ublue-os; \
-    printf '{\n  "image-name": "%s",\n  "image-flavor": "%s",\n  "image-vendor": "%s",\n  "image-ref": "ostree-image-signed:docker://ghcr.io/%s/%s",\n  "image-tag": "%s"\n}\n' \
-        "${IMAGE_NAME}" "${image_flavor}" "${IMAGE_VENDOR}" "${IMAGE_VENDOR}" "${IMAGE_NAME}" "${IMAGE_TAG}" \
+    printf '{\n  "image-name": "%s",\n  "image-flavor": "%s",\n  "image-vendor": "%s",\n  "image-ref": "ostree-image-signed:docker://%s/%s/%s",\n  "image-tag": "%s"\n}\n' \
+        "${IMAGE_NAME}" "${image_flavor}" "${IMAGE_VENDOR}" "${IMAGE_REGISTRY}" "${IMAGE_VENDOR}" "${IMAGE_NAME}" "${IMAGE_TAG}" \
         > /usr/share/ublue-os/image-info.json
 
 # Signing policy — mirrors lbssousa/bluefin's build_files/00-signing.sh
@@ -593,7 +595,7 @@ RUN set -eux; \
 COPY cosign.pub /cosign.pub
 COPY scripts/configure-signing-policy.sh /configure-signing-policy.sh
 RUN chmod +x /configure-signing-policy.sh && \
-    /configure-signing-policy.sh /cosign.pub "${IMAGE_VENDOR}" && \
+    /configure-signing-policy.sh /cosign.pub "${IMAGE_VENDOR}" "${IMAGE_REGISTRY}" && \
     rm -f /cosign.pub /configure-signing-policy.sh
 
 # Secure Boot / lockdown: both NVIDIA and ZFS modules only load once our

@@ -16,7 +16,7 @@
 #   CONTAINER_NAME       Default: gitea-act-runner
 #   DATA_VOLUME          Default: gitea-runner-data
 #   GITEA_RUNNER_NAME    Default: $(hostname -s)-podman
-#   GITEA_RUNNER_LABELS  Default: ubuntu-24.04:docker://catthehacker/ubuntu:act-24.04
+#   GITEA_RUNNER_LABELS  Default: ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04
 #   PODMAN_SOCKET        Default: /run/user/$(id -u)/podman/podman.sock
 #   DETACH               Default: 1 (set to 0 to run in the foreground)
 #
@@ -39,7 +39,7 @@ runner_image="${RUNNER_IMAGE:-docker.io/gitea/act_runner:latest}"
 container_name="${CONTAINER_NAME:-gitea-act-runner}"
 data_volume="${DATA_VOLUME:-gitea-runner-data}"
 runner_name="${GITEA_RUNNER_NAME:-$(hostname -s)-podman}"
-runner_labels="${GITEA_RUNNER_LABELS:-ubuntu-24.04:docker://catthehacker/ubuntu:act-24.04}"
+runner_labels="${GITEA_RUNNER_LABELS:-ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04}"
 podman_socket="${PODMAN_SOCKET:-/run/user/$(id -u)/podman/podman.sock}"
 detach="${DETACH:-1}"
 

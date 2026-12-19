@@ -1,0 +1,186 @@
+name: Check and build updates (Gitea)
+
+# Self-contained Gitea Actions workflow (no workflow_call, no gh CLI).
+# Leaves .github/ untouched so GitHub Actions continues to work as-is.
+#
+# Required repository secrets in Gitea (Settings -> Actions -> Secrets):
+#   MODULE_SIGNING_KEY  - Private MOK key matching files/secure-boot/module-signing.crt
+#   SIGNING_SECRET      - Private cosign key matching cosign.pub
+#   COSIGN_PASSWORD     - Password for SIGNING_SECRET (if encrypted)
+#   REGISTRY_TOKEN      - Gitea token with write:repository and write:package
+
+on:
+  # schedule:
+  #   - cron: "37 11 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: gitea-build-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_REGISTRY: gitea.asormanni.org
+  IMAGE_VENDOR: andrea
+  IMAGE_NAME: dakota-nvidia-580-zfs
+  IMAGE_TAG: testing
+  FULL_IMAGE: gitea.asormanni.org/andrea/dakota-nvidia-580-zfs
+  NVIDIA_INDEX: "https://download.nvidia.com/XFree86/Linux-x86_64/"
+  NVIDIA_DOWNLOAD: "https://us.download.nvidia.com/XFree86/Linux-x86_64"
+
+jobs:
+  check-and-build:
+    runs-on: ubuntu-26.04
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          token: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Ensure required tools are available
+        run: |
+          set -euo pipefail
+          missing=()
+          for cmd in podman skopeo jq curl git; do
+            command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Installing missing tools: ${missing[*]}"
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+          fi
+
+      - name: Check upstream dependencies (base, NVIDIA 580.x, OpenZFS)
+        id: check
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          updated=false
+          parts=()
+
+          # 1. Base image digest
+          current_full="$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile | head -n1)"
+          image_ref="${current_full%%@sha256:*}"
+          current_digest="sha256:${current_full#*@sha256:}"
+          latest_digest="$(skopeo inspect --retry-times 3 "docker://${image_ref}" | jq -r '.Digest')"
+          if [[ "$latest_digest" =~ ^sha256:[0-9a-f]{64}$ ]] && [ "$latest_digest" != "$current_digest" ]; then
+            echo "Base image updated: ${current_digest} -> ${latest_digest}"
+            sed -i "s|^ARG BASE_IMAGE=.*$|ARG BASE_IMAGE=${image_ref}@${latest_digest}|" Containerfile
+            updated=true
+            parts+=("base(${latest_digest:0:14})")
+          else
+            echo "Base image up to date (${current_digest:0:19})."
+          fi
+
+          # 2. NVIDIA legacy driver (locked to pinned major branch, e.g. 580.x)
+          current_nv="$(sed -n 's/^ARG NVIDIA_VERSION=//p' Containerfile | head -n1)"
+          branch="${current_nv%%.*}"
+          curl -fsSL --retry 3 --retry-delay 5 "$NVIDIA_INDEX" -o /tmp/nv-index.html
+          latest_nv="$(grep -oE "href=['\"]${branch}\.[0-9]+(\.[0-9]+)?/['\"]" /tmp/nv-index.html \
+            | sed -E "s|href=['\"]||; s|/['\"]$||" | sort -uV | tail -n1 || true)"
+          if [ -n "$latest_nv" ] && [ "$latest_nv" != "$current_nv" ] && \
+             [ "$(printf '%s\n%s\n' "$current_nv" "$latest_nv" | sort -V | tail -n1)" = "$latest_nv" ] && \
+             curl -fsI "${NVIDIA_DOWNLOAD}/${latest_nv}/NVIDIA-Linux-x86_64-${latest_nv}.run" -o /dev/null; then
+            echo "NVIDIA ${branch}.x updated: ${current_nv} -> ${latest_nv}"
+            sed -i "s|^ARG NVIDIA_VERSION=.*$|ARG NVIDIA_VERSION=${latest_nv}|" Containerfile
+            updated=true
+            parts+=("nvidia(${latest_nv})")
+          else
+            echo "NVIDIA ${branch}.x up to date (${current_nv})."
+          fi
+
+          # 3. OpenZFS latest stable release
+          current_zfs="$(sed -n 's/^ARG ZFS_VERSION=//p' Containerfile | head -n1)"
+          tag="$(curl -fsSL --retry 3 --retry-delay 5 -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/openzfs/zfs/releases/latest" | jq -r '.tag_name')"
+          latest_zfs="${tag#zfs-}"
+          if [[ "$latest_zfs" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)*$ ]] && [ "$latest_zfs" != "$current_zfs" ] && \
+             [ "$(printf '%s\n%s\n' "$current_zfs" "$latest_zfs" | sort -V | tail -n1)" = "$latest_zfs" ] && \
+             curl -fsIL "https://github.com/openzfs/zfs/releases/download/zfs-${latest_zfs}/zfs-${latest_zfs}.tar.gz" -o /dev/null; then
+            echo "OpenZFS updated: ${current_zfs} -> ${latest_zfs}"
+            sed -i "s|^ARG ZFS_VERSION=.*$|ARG ZFS_VERSION=${latest_zfs}|" Containerfile
+            updated=true
+            parts+=("zfs(${latest_zfs})")
+          else
+            echo "OpenZFS up to date (${current_zfs})."
+          fi
+
+          if [ "$updated" = "true" ]; then
+            msg="chore(deps): update $(IFS=', '; echo "${parts[*]}") [skip ci]"
+            git config user.name "gitea-actions[bot]"
+            git config user.email "gitea-actions[bot]@gitea.asormanni.org"
+            git commit -qam "$msg"
+            git push origin HEAD:main
+          fi
+
+          echo "updated=${updated}" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether to build
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ steps.check.outputs.updated }}" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No updates found; skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write module signing key
+        if: steps.gate.outputs.should_build == 'true'
+        env:
+          MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
+        run: |
+          if [ -z "$MODULE_SIGNING_KEY" ]; then
+            echo "::error::MODULE_SIGNING_KEY is not configured in Gitea secrets."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$MODULE_SIGNING_KEY" > "${RUNNER_TEMP}/module-signing.key"
+
+      - name: Build image
+        if: steps.gate.outputs.should_build == 'true'
+        run: |
+          base_image="$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile | head -n1)"
+          podman build \
+            --file Containerfile \
+            --secret "id=module_signing_key,src=${RUNNER_TEMP}/module-signing.key" \
+            --build-arg "BASE_IMAGE=${base_image}" \
+            --build-arg "IMAGE_REGISTRY=${IMAGE_REGISTRY}" \
+            --build-arg "IMAGE_VENDOR=${IMAGE_VENDOR}" \
+            --build-arg "IMAGE_NAME=${IMAGE_NAME}" \
+            --build-arg "IMAGE_TAG=${IMAGE_TAG}" \
+            --tag "${FULL_IMAGE}:${IMAGE_TAG}" \
+            .
+
+      - name: Remove module signing key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/module-signing.key"
+
+      - name: Push image to Gitea Registry
+        if: steps.gate.outputs.should_build == 'true'
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${REGISTRY_TOKEN}" | podman login "${IMAGE_REGISTRY}" -u "${IMAGE_VENDOR}" --password-stdin
+          podman push --digestfile /tmp/push-digest "${FULL_IMAGE}:${IMAGE_TAG}"
+          echo "digest=$(cat /tmp/push-digest)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Cosign
+        if: steps.gate.outputs.should_build == 'true'
+        uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3
+
+      - name: Sign image with Cosign
+        if: steps.gate.outputs.should_build == 'true'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          cosign login "${IMAGE_REGISTRY}" -u "${IMAGE_VENDOR}" -p "${REGISTRY_TOKEN}"
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY --tlog-upload=false \
+            "${FULL_IMAGE}@${{ steps.push.outputs.digest }}"
