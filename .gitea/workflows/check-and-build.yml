@@ -12,8 +12,8 @@ name: Check and build updates (Gitea)
 on:
   # schedule:
   #   - cron: "37 11 * * *"
-  push:
-    branches: [main]
+  # push:
+  #   branches: [main]
   workflow_dispatch: {}
 
 concurrency:
