@@ -121,6 +121,30 @@ incus config device remove <vm-name> <iso-device>
 incus config set <vm-name> raw.qemu="-drive file=/path/to/image.iso,if=none,id=cd0,media=cdrom,readonly=on -device scsi-cd,drive=cd0,bootindex=0"
 ```
 
+### Exporting and Importing a VM
+
+To back up or migrate an Incus VM (for example, when reinstalling the host from Bluefin Classic to Bluefin Dakota), stop the VM and export it to a portable archive (e.g. on an external drive or a preserved ZFS dataset):
+
+```bash
+incus stop <vm-name>
+incus export <vm-name> /path/to/backup/<vm-name>.tar.zst --instance-only --compression=zstd
+```
+
+Useful flags:
+- `--instance-only` — omits older snapshots to keep the archive smaller and faster.
+- `--compression=zstd` (or `none`) — faster than the default `gzip`.
+- `--optimized-storage` — uses the storage backend's native format (only use when source and target share the same pool type, e.g. ZFS → ZFS or Btrfs → Btrfs).
+
+After initializing Incus on the target host (`incus admin init`), import the VM back:
+
+```bash
+incus import /path/to/backup/<vm-name>.tar.zst
+# Optional: rename or target a specific storage pool
+incus import /path/to/backup/<vm-name>.tar.zst <new-name> -s <storage-pool>
+```
+
+Check `incus config show <vm-name>` (e.g. network bridge names or `raw.qemu` entries) before starting it on the new host.
+
 ## Automated Updates & CI
 
 All updates and rebuilds are handled directly by GitHub Actions workflows (no external bot required):
