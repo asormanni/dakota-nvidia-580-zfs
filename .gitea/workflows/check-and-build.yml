@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  CONTAINER_HOST: unix:///var/run/docker.sock
   IMAGE_REGISTRY: gitea.asormanni.org
   IMAGE_VENDOR: andrea
   IMAGE_NAME: dakota-nvidia-580-zfs
@@ -144,8 +145,12 @@ jobs:
       - name: Build image
         if: steps.gate.outputs.should_build == 'true'
         run: |
+          if [ ! -S /var/run/docker.sock ]; then
+            echo "::error::Host Podman socket (/var/run/docker.sock) is not mounted; refusing slow nested podman build."
+            exit 1
+          fi
           base_image="$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile | head -n1)"
-          podman build \
+          podman --remote build \
             --file Containerfile \
             --secret "id=module_signing_key,src=${RUNNER_TEMP}/module-signing.key" \
             --build-arg "BASE_IMAGE=${base_image}" \
@@ -166,8 +171,8 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          echo "${REGISTRY_TOKEN}" | podman login "${IMAGE_REGISTRY}" -u "${IMAGE_VENDOR}" --password-stdin
-          podman push --digestfile /tmp/push-digest "${FULL_IMAGE}:${IMAGE_TAG}"
+          echo "${REGISTRY_TOKEN}" | podman --remote login "${IMAGE_REGISTRY}" -u "${IMAGE_VENDOR}" --password-stdin
+          podman --remote push --digestfile /tmp/push-digest "${FULL_IMAGE}:${IMAGE_TAG}"
           echo "digest=$(cat /tmp/push-digest)" >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
