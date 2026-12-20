@@ -160,6 +160,7 @@ jobs:
           fi
           base_image="$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile | head -n1)"
           podman --remote build \
+            --pull=newer \
             --file Containerfile \
             --secret "id=module_signing_key,src=${RUNNER_TEMP}/module-signing.key" \
             --build-arg "BASE_IMAGE=${base_image}" \
