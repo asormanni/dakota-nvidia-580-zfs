@@ -180,7 +180,7 @@ else
 fi
 
 KCFLAGS="-Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types" \
-make -C kernel SYSSRC="${build_dir}" IGNORE_MISSING_MODULE_SYMVERS=1 modules
+make -j"$(nproc)" -C kernel SYSSRC="${build_dir}" IGNORE_MISSING_MODULE_SYMVERS=1 modules
 
 # A clean compile proves nothing about loadability. The modules just
 # built carry a `struct module` whose field offsets came from
