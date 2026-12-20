@@ -10,8 +10,9 @@ name: Check and build updates (Gitea)
 #   REGISTRY_TOKEN      - Gitea token with write:repository and write:package
 
 on:
-  # schedule:
-  #   - cron: "37 11 * * *"
+  schedule:
+    # 03:00 UTC = 04:00 CET (05:00 CEST), well after Sunday 02:00 Gitea updates.
+    - cron: "0 3 * * *"
   # push:
   #   branches: [main]
   workflow_dispatch:
@@ -197,3 +198,44 @@ jobs:
           cosign login "${IMAGE_REGISTRY}" -u "${IMAGE_VENDOR}" -p "${REGISTRY_TOKEN}"
           cosign sign -y --key env://COSIGN_PRIVATE_KEY --tlog-upload=false \
             "${FULL_IMAGE}@${{ steps.push.outputs.digest }}"
+
+      - name: Cleanup old container images (>7 days)
+        if: github.event_name == 'schedule' || steps.gate.outputs.should_build == 'true'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+          RETENTION_DAYS: "7"
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d "${RETENTION_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Pruning ${IMAGE_VENDOR}/${IMAGE_NAME} versions older than ${cutoff} (keeping :testing and :stable)..."
+
+          page=1
+          deleted=0
+          while :; do
+            resp="$(curl -fsSL \
+              -H "Authorization: token ${REGISTRY_TOKEN}" \
+              "https://${IMAGE_REGISTRY}/api/v1/packages/${IMAGE_VENDOR}?type=container&page=${page}&limit=50")"
+            count="$(echo "${resp}" | jq 'length')"
+            [ "${count}" -eq 0 ] && break
+
+            mapfile -t versions < <(
+              echo "${resp}" | jq -r \
+                --arg name "${IMAGE_NAME}" \
+                --arg cutoff "${cutoff}" \
+                '.[] | select(.name == $name and .version != "testing" and .version != "stable" and .created_at < $cutoff) | .version'
+            )
+
+            for ver in "${versions[@]}"; do
+              echo "Deleting old version: ${ver}"
+              enc_ver="$(jq -rn --arg v "${ver}" '$v|@uri')"
+              curl -fsS -X DELETE \
+                -H "Authorization: token ${REGISTRY_TOKEN}" \
+                "https://${IMAGE_REGISTRY}/api/v1/packages/${IMAGE_VENDOR}/container/${IMAGE_NAME}/${enc_ver}"
+              deleted=$((deleted + 1))
+            done
+
+            [ "${count}" -lt 50 ] && break
+            page=$((page + 1))
+          done
+
+          echo "Cleanup complete: deleted ${deleted} old version(s)."
