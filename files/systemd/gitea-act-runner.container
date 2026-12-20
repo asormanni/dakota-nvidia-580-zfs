@@ -19,6 +19,7 @@ SecurityLabelDisable=true
 
 Environment=HOME=/data
 Environment=XDG_CACHE_HOME=/data/.cache
+Environment=CONFIG_FILE=/data/config.yaml
 Environment=GITEA_RUNNER_NAME=%H-podman
 Environment=GITEA_RUNNER_LABELS=ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04
 Environment=DOCKER_HOST=unix:///var/run/docker.sock

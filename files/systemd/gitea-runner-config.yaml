@@ -1,0 +1,16 @@
+log:
+  level: info
+
+runner:
+  file: .runner
+  capacity: 1
+  timeout: 3h
+  labels:
+    - "ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04"
+
+container:
+  privileged: false
+  docker_host: "-"
+  options: "--security-opt label=disable -v /run/user/1000/podman/podman.sock:/var/run/docker.sock"
+  valid_volumes:
+    - "/run/user/1000/podman/podman.sock"
