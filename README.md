@@ -134,6 +134,32 @@ All updates and rebuilds are handled directly by GitHub Actions workflows (no ex
 - **Stable promotion (`.github/workflows/promote-stable.yml`)** — manual (`workflow_dispatch`) retag of a verified `:testing` digest to `:stable`.
 - **GHCR cleanup (`.github/workflows/cleanup-ghcr.yml`)** — runs weekly on Sundays at `04:00 UTC` to prune untagged GHCR package versions older than 30 days.
 
+### Gitea Actions & Self-Hosted Rootless Runner
+
+This repository primarily builds and publishes via **Gitea** (`gitea.asormanni.org`) while keeping `.github/` untouched and mirroring code to GitHub via a Gitea Push Mirror:
+
+- **Self-contained Gitea workflow (`.gitea/workflows/check-and-build.yml`)** — runs daily at `03:00 UTC` (`04:00 CET`) and manually via `workflow_dispatch` (with an optional `force_build` boolean input). `push:` is commented out so manual commits do not trigger builds.
+  - Checks `BASE_IMAGE`, `NVIDIA_VERSION` (locked to `580.x`), and `ZFS_VERSION` in sequence; if any changed (logical OR), commits the updated `Containerfile` with `[skip ci]` and runs a single build.
+  - Uses `CONTAINER_HOST=unix:///var/run/docker.sock` and `podman --remote` so builds run on the host's native `overlay` storage and layer cache (avoiding slow nested `vfs` storage inside the job container).
+  - Passes `IMAGE_REGISTRY=gitea.asormanni.org` (`Containerfile` and `scripts/configure-signing-policy.sh` default to `ghcr.io` for full GitHub compatibility), signs with `cosign`, and prunes container package versions older than 7 days via Gitea's REST API (preserving `:testing` and `:stable`).
+- **Unprivileged rootless `act_runner` (Podman Quadlet)**:
+  - Helper script for initial registration and manual updates: `scripts/run-gitea-runner.sh` (`--userns=keep-id`, `--cap-drop=ALL`, `--security-opt no-new-privileges`, `HOME=/data`, `XDG_CACHE_HOME=/data/.cache`, label `ubuntu-26.04:docker://catthehacker/ubuntu:act-26.04`).
+  - `systemd --user` Quadlet units: `files/systemd/gitea-runner-data.volume`, `files/systemd/gitea-act-runner.container`, and `files/systemd/gitea-runner-config.yaml` (copied to `/data/config.yaml`, with `privileged: false`, `docker_host: "-"`, and `options: "--security-opt label=disable -v /run/user/1000/podman/podman.sock:/var/run/docker.sock"`).
+  - To enable on the worker host:
+    ```bash
+    podman cp files/systemd/gitea-runner-config.yaml gitea-act-runner:/data/config.yaml
+    mkdir -p ~/.config/containers/systemd
+    cp files/systemd/gitea-runner-data.volume files/systemd/gitea-act-runner.container ~/.config/containers/systemd/
+    systemctl --user enable --now podman.socket
+    systemctl --user daemon-reload
+    systemctl --user start gitea-act-runner
+    ```
+- **Required Gitea secrets** (**Settings → Actions → Secrets**): `MODULE_SIGNING_KEY`, `SIGNING_SECRET` (only the `PRIVATE KEY` block of `cosign.key`), `COSIGN_PASSWORD`, and `REGISTRY_TOKEN` (do not use the reserved `GITEA_` prefix; grant `write:repository` and `write:package`).
+- **Switching to the Gitea-hosted image**:
+  ```bash
+  sudo bootc switch gitea.asormanni.org/andrea/dakota-nvidia-580-zfs:testing
+  ```
+
 ## Licensing
 
 - **Repository files** (`Containerfile`, build scripts, configuration files): licensed under the **MIT License** — see [LICENSE](LICENSE).
