@@ -14,7 +14,13 @@ on:
   #   - cron: "37 11 * * *"
   # push:
   #   branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force build even if no upstream dependency changed"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: gitea-build-${{ github.ref_name }}
@@ -123,7 +129,9 @@ jobs:
       - name: Decide whether to build
         id: gate
         run: |
-          if [ "${{ github.event_name }}" = "push" ] || [ "${{ steps.check.outputs.updated }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || \
+             [ "${{ steps.check.outputs.updated }}" = "true" ] || \
+             [ "${{ github.event.inputs.force_build }}" = "true" ]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           else
             echo "No updates found; skipping build."
