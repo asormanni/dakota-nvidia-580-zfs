@@ -11,8 +11,8 @@ name: Check and build updates (Gitea)
 
 on:
   schedule:
-    # 03:00 UTC = 04:00 CET (05:00 CEST), well after Sunday 02:00 Gitea updates.
-    - cron: "0 3 * * *"
+    # 05:00 UTC = 06:00 CET (07:00 CEST).
+    - cron: "0 5 * * *"
   # push:
   #   branches: [main]
   workflow_dispatch:
