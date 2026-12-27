@@ -118,7 +118,7 @@ jobs:
           fi
 
           if [ "$updated" = "true" ]; then
-            msg="chore(deps): update $(IFS=', '; echo "${parts[*]}") [skip ci]"
+            msg="chore(deps): update $(IFS=', '; echo "${parts[*]}")"
             git config user.name "gitea-actions[bot]"
             git config user.email "gitea-actions[bot]@gitea.asormanni.org"
             git commit -qam "$msg"
