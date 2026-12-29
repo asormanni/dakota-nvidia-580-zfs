@@ -1,14 +1,12 @@
 name: Check and build updates
 
-# Runs daily (and on demand) to check all three upstream dependencies
-# in sequence:
+# Runs daily (and on demand) to check upstream dependencies in sequence:
 #   1. Dakota base image digest (ARG BASE_IMAGE)
-#   2. NVIDIA legacy driver in the pinned 580.x branch (ARG NVIDIA_VERSION)
-#   3. OpenZFS latest stable release (ARG ZFS_VERSION)
+#   2. OpenZFS latest stable release (ARG ZFS_VERSION)
 #
-# If ANY of the three changed (logical OR), Containerfile is updated once
-# on main and build.yml is invoked once via workflow_call, which builds,
-# verifies, signs, and pushes the image to GHCR.
+# If either changed (logical OR), Containerfile is updated once on main
+# and build.yml is invoked once via workflow_call, which builds, verifies,
+# signs, and pushes the image to GHCR.
 
 on:
   schedule:
@@ -23,10 +21,6 @@ permissions:
 concurrency:
   group: check-updates-${{ github.ref_name }}
   cancel-in-progress: false
-
-env:
-  NVIDIA_INDEX: "https://download.nvidia.com/XFree86/Linux-x86_64/"
-  NVIDIA_DOWNLOAD: "https://us.download.nvidia.com/XFree86/Linux-x86_64"
 
 jobs:
   check:
@@ -68,61 +62,6 @@ jobs:
           echo "updated=true" >> "$GITHUB_OUTPUT"
           echo "status=\`${current_digest:0:19}\` -> \`${latest_digest:0:19}\`" >> "$GITHUB_OUTPUT"
           echo "summary_item=base(${latest_digest:0:14})" >> "$GITHUB_OUTPUT"
-
-      - name: Check NVIDIA driver (pinned branch)
-        id: nvidia
-        run: |
-          set -euo pipefail
-
-          current="$(sed -n 's/^ARG NVIDIA_VERSION=//p' Containerfile | head -n1)"
-          if [ -z "$current" ]; then
-            echo "::error::Could not read ARG NVIDIA_VERSION from Containerfile."
-            exit 1
-          fi
-          branch="${current%%.*}"
-
-          curl -fsSL --retry 3 --retry-delay 5 "$NVIDIA_INDEX" -o index.html
-          grep -oE "href=['\"][0-9]+\.[0-9]+(\.[0-9]+)?/['\"]" index.html \
-            | sed -E "s|href=['\"]||; s|/['\"]$||" \
-            | sort -uV > versions.txt
-
-          if [ ! -s versions.txt ]; then
-            echo "::error::Parsed zero versions out of ${NVIDIA_INDEX}."
-            exit 1
-          fi
-
-          latest="$(grep -E "^${branch}\." versions.txt | tail -n1)" || latest=""
-          if [ -z "$latest" ]; then
-            echo "::error::No ${branch}.x releases found in index."
-            exit 1
-          fi
-          newest_branch="$(cut -d. -f1 versions.txt | sort -un | tail -n1)"
-          echo "NVIDIA (${branch}.x): pinned=${current}, latest=${latest}, newest_branch=${newest_branch}"
-
-          if [ "$latest" = "$current" ]; then
-            echo "updated=false" >> "$GITHUB_OUTPUT"
-            echo "status=up to date (\`${current}\`, newest branch: \`${newest_branch}\`)" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" != "$latest" ]; then
-            echo "::warning::Newest listed ${branch}.x release (${latest}) sorts older than ${current}; skipping."
-            echo "updated=false" >> "$GITHUB_OUTPUT"
-            echo "status=skipped (${latest} < ${current})" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if ! curl -fsI "${NVIDIA_DOWNLOAD}/${latest}/NVIDIA-Linux-x86_64-${latest}.run" -o /dev/null; then
-            echo "::warning::${latest} is listed but its x86_64 installer is not downloadable yet; retrying on next run."
-            echo "updated=false" >> "$GITHUB_OUTPUT"
-            echo "status=installer not ready (\`${latest}\`)" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          sed -i "s|^ARG NVIDIA_VERSION=.*$|ARG NVIDIA_VERSION=${latest}|" Containerfile
-          echo "updated=true" >> "$GITHUB_OUTPUT"
-          echo "status=\`${current}\` -> \`${latest}\` (newest branch: \`${newest_branch}\`)" >> "$GITHUB_OUTPUT"
-          echo "summary_item=nvidia(${latest})" >> "$GITHUB_OUTPUT"
 
       - name: Check OpenZFS release
         id: zfs
@@ -186,12 +125,10 @@ jobs:
             echo "| Component | Status |"
             echo "| --- | --- |"
             echo "| Base image | ${{ steps.base.outputs.status }} |"
-            echo "| NVIDIA driver | ${{ steps.nvidia.outputs.status }} |"
             echo "| OpenZFS | ${{ steps.zfs.outputs.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "${{ steps.base.outputs.updated }}" != "true" ] && \
-             [ "${{ steps.nvidia.outputs.updated }}" != "true" ] && \
              [ "${{ steps.zfs.outputs.updated }}" != "true" ]; then
             echo "No updates available."
             echo "updated=false" >> "$GITHUB_OUTPUT"
@@ -205,7 +142,6 @@ jobs:
 
           parts=()
           [ -n "${{ steps.base.outputs.summary_item }}" ] && parts+=("${{ steps.base.outputs.summary_item }}")
-          [ -n "${{ steps.nvidia.outputs.summary_item }}" ] && parts+=("${{ steps.nvidia.outputs.summary_item }}")
           [ -n "${{ steps.zfs.outputs.summary_item }}" ] && parts+=("${{ steps.zfs.outputs.summary_item }}")
           msg="chore(deps): update $(IFS=', '; echo "${parts[*]}")"
 

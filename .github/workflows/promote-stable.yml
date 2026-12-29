@@ -23,7 +23,7 @@ on:
   workflow_dispatch: {}
 
 env:
-  IMAGE_NAME: ghcr.io/asormanni/dakota-nvidia-580-zfs
+  IMAGE_NAME: ghcr.io/asormanni/dakota-zfs
 
 permissions:
   contents: read

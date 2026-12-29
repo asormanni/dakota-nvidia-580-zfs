@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Creates the key pair the NVIDIA kernel modules are signed with (see
-# README.md, "Secure Boot and module signing"). Mirrors the shape of
+# Creates the key pair out-of-tree kernel modules are signed with (see
+# README.md, "Switching & Secure Boot / MOK Enrollment"). Mirrors the shape of
 # projectbluefin/dakota's `just secure-boot-keygen` certificate: RSA 4096,
 # not a CA, digitalSignature + codeSigning, 100 years — long enough that
 # no machine ever has to re-enroll because the MOK expired.
@@ -34,7 +34,7 @@ x509_extensions = ext
 
 [dn]
 O = asormanni
-OU = dakota-nvidia-580-zfs
+OU = dakota-zfs
 CN = dakota-nvidia-580-zfs module signing key
 
 [ext]

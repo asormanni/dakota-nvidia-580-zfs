@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Signs the NVIDIA kernel modules build-nvidia.sh packaged, with this
-# repo's own module signing key, and ships its certificate (DER) for MOK
-# enrollment. See README.md, "Secure Boot and module signing".
+# Signs the out-of-tree kernel modules (OpenZFS) with this repo's own
+# module signing key, and ships its certificate (DER) for MOK enrollment.
 #
 # The Dakota base boots with lockdown=integrity whether or not Secure
 # Boot is on (projectbluefin/dakota's lockdown-kargs.bst), so the kernel
@@ -11,7 +10,7 @@
 # as a MOK, which shim hands to the kernel's .machine keyring.
 #
 # Usage: sign-modules.sh <out-root> <kernel-src-root> <cert.pem> <key|"">
-#   <out-root>         build-nvidia.sh's output tree, signed in place
+#   <out-root>         builder output tree, signed in place
 #   <kernel-src-root>  kernel-src-builder's tree, for scripts/sign-file
 #   <cert.pem>         files/secure-boot/module-signing.crt
 #   <key>              the private key (a build secret), or an empty
@@ -28,7 +27,7 @@ key="$4"
 kver="$(cat /kernel-version)"
 sign_file="${kernel_src_root}/lib/modules/${kver}/build/scripts/sign-file"
 moddir="${out_dir}/usr/lib/modules/${kver}/extra"
-certdir="${out_dir}/usr/lib/dakota-nvidia-580-zfs/secure-boot"
+certdir="${out_dir}/usr/lib/dakota-zfs/secure-boot"
 
 mkdir -p "${certdir}"
 openssl x509 -in "${cert}" -outform DER -out "${certdir}/module-signing.der"

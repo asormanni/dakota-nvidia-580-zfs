@@ -31,11 +31,9 @@ env:
   CONTAINER_HOST: unix:///var/run/docker.sock
   IMAGE_REGISTRY: gitea.asormanni.org
   IMAGE_VENDOR: andrea
-  IMAGE_NAME: dakota-nvidia-580-zfs
+  IMAGE_NAME: dakota-zfs
   IMAGE_TAG: testing
-  FULL_IMAGE: gitea.asormanni.org/andrea/dakota-nvidia-580-zfs
-  NVIDIA_INDEX: "https://download.nvidia.com/XFree86/Linux-x86_64/"
-  NVIDIA_DOWNLOAD: "https://us.download.nvidia.com/XFree86/Linux-x86_64"
+  FULL_IMAGE: gitea.asormanni.org/andrea/dakota-zfs
 
 jobs:
   check-and-build:
@@ -60,7 +58,7 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
           fi
 
-      - name: Check upstream dependencies (base, NVIDIA 580.x, OpenZFS)
+      - name: Check upstream dependencies (base image, OpenZFS)
         id: check
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
@@ -84,24 +82,7 @@ jobs:
             echo "Base image up to date (${current_digest:0:19})."
           fi
 
-          # 2. NVIDIA legacy driver (locked to pinned major branch, e.g. 580.x)
-          current_nv="$(sed -n 's/^ARG NVIDIA_VERSION=//p' Containerfile | head -n1)"
-          branch="${current_nv%%.*}"
-          curl -fsSL --retry 3 --retry-delay 5 "$NVIDIA_INDEX" -o /tmp/nv-index.html
-          latest_nv="$(grep -oE "href=['\"]${branch}\.[0-9]+(\.[0-9]+)?/['\"]" /tmp/nv-index.html \
-            | sed -E "s|href=['\"]||; s|/['\"]$||" | sort -uV | tail -n1 || true)"
-          if [ -n "$latest_nv" ] && [ "$latest_nv" != "$current_nv" ] && \
-             [ "$(printf '%s\n%s\n' "$current_nv" "$latest_nv" | sort -V | tail -n1)" = "$latest_nv" ] && \
-             curl -fsI "${NVIDIA_DOWNLOAD}/${latest_nv}/NVIDIA-Linux-x86_64-${latest_nv}.run" -o /dev/null; then
-            echo "NVIDIA ${branch}.x updated: ${current_nv} -> ${latest_nv}"
-            sed -i "s|^ARG NVIDIA_VERSION=.*$|ARG NVIDIA_VERSION=${latest_nv}|" Containerfile
-            updated=true
-            parts+=("nvidia(${latest_nv})")
-          else
-            echo "NVIDIA ${branch}.x up to date (${current_nv})."
-          fi
-
-          # 3. OpenZFS latest stable release
+          # 2. OpenZFS latest stable release
           current_zfs="$(sed -n 's/^ARG ZFS_VERSION=//p' Containerfile | head -n1)"
           tag="$(curl -fsSL --retry 3 --retry-delay 5 -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/openzfs/zfs/releases/latest" | jq -r '.tag_name')"

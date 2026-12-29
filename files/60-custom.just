@@ -20,7 +20,7 @@ gnome-pure-toggle ACTION="toggle":
     set -euo pipefail
 
     action="{{ ACTION }}"
-    state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dakota-nvidia-580-zfs"
+    state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dakota-zfs"
     marker="$state_dir/gnome-pure"
     skip_schemas="org.gnome.desktop.background org.gnome.desktop.screensaver"
 
@@ -69,15 +69,15 @@ gnome-pure-toggle ACTION="toggle":
     echo "Switched to $action GNOME ($changed settings updated; wallpapers untouched)."
 
 # Needed even with Secure Boot off: Dakota's lockdown=integrity refuses the
-# NVIDIA modules until this image's key is enrolled as a MOK (see README.md,
-# "Secure Boot and module signing").
+# OpenZFS modules until this image's key is enrolled as a MOK (see README.md,
+# "Switching & Secure Boot / MOK Enrollment").
 #
-# Set up Secure Boot: Dakota's shim chain and key, plus this image's NVIDIA key
+# Set up Secure Boot: Dakota's shim chain and key, plus this image's MOK key
 [group('System')]
-enroll-nvidia-secure-boot-key:
+enroll-zfs-secure-boot-key:
     #!/usr/bin/bash
     set -euo pipefail
-    cert=/usr/lib/dakota-nvidia-580-zfs/secure-boot/module-signing.der
+    cert=/usr/lib/dakota-zfs/secure-boot/module-signing.der
     if [ ! -t 0 ]; then
         echo "Interactive terminal required" >&2
         exit 1
@@ -87,7 +87,7 @@ enroll-nvidia-secure-boot-key:
     # Also queues Dakota's key: one MokManager visit enrolls both.
     sudo /usr/libexec/dakota-secure-boot enroll
     echo
-    echo "Step 2/2: this image's NVIDIA module signing key."
+    echo "Step 2/2: this image's OpenZFS module signing key."
     if [[ $(mokutil --ignore-keyring --test-key "$cert" 2>&1 || true) == *"already enrolled"* ]]; then
         echo "Already enrolled."
         exit 0
@@ -101,22 +101,22 @@ enroll-nvidia-secure-boot-key:
     echo "BOTH keys (Dakota's and \"$cn\"),"
     echo "then \"Continue\", \"Yes\", password \"dakota\", \"Reboot\"."
 
-# Show whether the NVIDIA modules can load under Dakota's lockdown
+# Show whether the OpenZFS modules can load under Dakota's lockdown
 [group('System')]
-nvidia-secure-boot-status:
+zfs-secure-boot-status:
     #!/usr/bin/bash
     set -uo pipefail
-    cert=/usr/lib/dakota-nvidia-580-zfs/secure-boot/module-signing.der
+    cert=/usr/lib/dakota-zfs/secure-boot/module-signing.der
     cn="$(openssl x509 -inform DER -in "$cert" -noout -subject -nameopt multiline | sed -n 's/^ *commonName *= *//p')"
     echo "Secure Boot:      $(mokutil --sb-state 2>/dev/null | head -n1)"
     echo "Kernel lockdown:  $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unavailable)"
     test="$(mokutil --ignore-keyring --test-key "$cert" 2>&1 || true)"
     if [[ $test == *"already enrolled"* ]]; then
-        echo "NVIDIA key MOK:   enrolled"
+        echo "ZFS key MOK:      enrolled"
     elif [[ -n $(mokutil --list-new 2>/dev/null) ]]; then
-        echo "NVIDIA key MOK:   maybe pending — confirm in MokManager on the next boot"
+        echo "ZFS key MOK:      maybe pending — confirm in MokManager on the next boot"
     else
-        echo "NVIDIA key MOK:   not enrolled — run 'ujust enroll-nvidia-secure-boot-key'"
+        echo "ZFS key MOK:      not enrolled — run 'ujust enroll-zfs-secure-boot-key'"
     fi
     # The kernel trusts MOKs for modules only when shim exports
     # MokListTrustedRT (the default since shim 15.6); otherwise the key
@@ -127,10 +127,8 @@ nvidia-secure-boot-status:
         echo "Kernel keyring:   key not loaded this boot (not enrolled yet, booted without shim,"
         echo "                  or MOK trust off — 'sudo mokutil --trust-mok' and reboot)"
     fi
-    if [ -d /sys/module/nvidia ]; then
-        echo "nvidia module:    loaded ($(cat /sys/module/nvidia/version 2>/dev/null))"
+    if [ -d /sys/module/zfs ]; then
+        echo "zfs module:       loaded ($(cat /sys/module/zfs/version 2>/dev/null))"
     else
-        echo "nvidia module:    NOT loaded — see 'journalctl -k -b | grep -i -e nvidia -e lockdown'"
+        echo "zfs module:       NOT loaded — see 'journalctl -k -b | grep -i -e zfs -e lockdown'"
     fi
-
-

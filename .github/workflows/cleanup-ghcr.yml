@@ -15,7 +15,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OWNER: ${{ github.repository_owner }}
-      PACKAGE: dakota-nvidia-580-zfs
+      PACKAGE: dakota-zfs
       RETENTION_DAYS: "30"
     steps:
       - name: Delete untagged package versions older than 30 days
