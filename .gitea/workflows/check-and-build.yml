@@ -221,3 +221,9 @@ jobs:
           done
 
           echo "Cleanup complete: deleted ${deleted} old version(s)."
+
+      - name: Prune old local Podman images on runner
+        if: always() && steps.gate.outputs.should_build == 'true'
+        run: |
+          podman --remote image prune -f
+          podman --remote image prune -a -f --filter "until=168h"
