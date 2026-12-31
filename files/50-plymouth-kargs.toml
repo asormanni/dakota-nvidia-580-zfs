@@ -1,0 +1,2 @@
+# Enable Plymouth graphical boot splash (quiet kernel logs).
+kargs = ["quiet", "splash"]

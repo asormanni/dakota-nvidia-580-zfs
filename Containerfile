@@ -230,6 +230,9 @@ RUN set -eux; \
 # zfs-secure-boot-status).
 COPY files/60-custom.just /usr/share/ublue-os/just/60-custom.just
 
+# Enable Plymouth graphical boot splash on bootc deployments.
+COPY files/50-plymouth-kargs.toml /usr/lib/bootc/kargs.d/50-plymouth.toml
+
 # Rewrite image identity into /etc/os-release and /usr/share/ublue-os/image-info.json.
 RUN set -eux; \
     sed -i \
