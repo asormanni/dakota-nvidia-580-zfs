@@ -28,7 +28,7 @@ ARG IMAGE_TAG=testing
 # .github/workflows/check-updates.yml) bump this digest when upstream
 # publishes a new :testing image and trigger a rebuild.
 # ---------------------------------------------------------------------
-ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:e7b6647538f2aa40e051cb3546885ba1fa2087f2c4e6f17a1ceae174a7e49dff
+ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:c9dc63bfee14fd85544ef33b535eb3a0036698dc2ce551aa7405cee743c7fc19
 
 FROM ${BASE_IMAGE} AS dakota-base
 
