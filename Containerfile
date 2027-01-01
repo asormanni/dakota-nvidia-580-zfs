@@ -29,6 +29,7 @@ ARG IMAGE_TAG=testing
 # publishes a new :testing image and trigger a rebuild.
 # ---------------------------------------------------------------------
 ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:c9dc63bfee14fd85544ef33b535eb3a0036698dc2ce551aa7405cee743c7fc19
+ARG BASE_IMAGE_GAMING=ghcr.io/projectbluefin/dakota-gaming:testing@sha256:6401c273a6869e4534ae4c9de83b66e536ebd33b9f842d625e415e64848dc976
 
 FROM ${BASE_IMAGE} AS dakota-base
 
