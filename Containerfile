@@ -233,6 +233,20 @@ COPY files/60-custom.just /usr/share/ublue-os/just/60-custom.just
 # Enable Plymouth graphical boot splash on bootc deployments.
 COPY files/50-plymouth-kargs.toml /usr/lib/bootc/kargs.d/50-plymouth.toml
 
+# Enable mDNS (.local) hostname resolution via Avahi/nss-mdns so CUPS and
+# ChairLift printer applications (e.g. chairlift-printer-hplip) can resolve
+# .local addresses. Dakota ships libnss_mdns4_minimal.so.2 and enables
+# avahi-daemon, but omits mdns4_minimal from nsswitch.conf.
+RUN set -eux; \
+    test -f /usr/lib/x86_64-linux-gnu/libnss_mdns4_minimal.so.2; \
+    for f in /etc/nsswitch.conf /usr/share/factory/etc/nsswitch.conf; do \
+        [ -f "$f" ] || continue; \
+        if ! grep -q '^hosts:.*mdns4_minimal' "$f"; then \
+            sed -i 's|^hosts:.*|hosts:          files mymachines mdns4_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] myhostname dns|' "$f"; \
+        fi; \
+        grep -q '^hosts:.*mdns4_minimal \[NOTFOUND=return\] resolve' "$f"; \
+    done
+
 # Rewrite image identity into /etc/os-release and /usr/share/ublue-os/image-info.json.
 RUN set -eux; \
     sed -i \
