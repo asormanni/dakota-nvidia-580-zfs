@@ -53,6 +53,9 @@ jobs:
           - variant: standard
             tag_suffix: ""
             base_arg_name: BASE_IMAGE
+          - variant: gaming
+            tag_suffix: -gaming
+            base_arg_name: BASE_IMAGE_GAMING
     steps:
       - uses: actions/checkout@v5
         with:

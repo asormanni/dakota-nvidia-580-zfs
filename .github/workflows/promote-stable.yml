@@ -38,6 +38,8 @@ jobs:
         include:
           - variant: standard
             tag_suffix: ""
+          - variant: gaming
+            tag_suffix: -gaming
     steps:
       - uses: actions/checkout@v5
 

@@ -12,10 +12,14 @@ permissions:
 jobs:
   cleanup:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dakota-zfs, dakota-zfs-gaming]
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OWNER: ${{ github.repository_owner }}
-      PACKAGE: dakota-zfs
+      PACKAGE: ${{ matrix.package }}
       RETENTION_DAYS: "30"
     steps:
       - name: Delete untagged package versions older than 30 days

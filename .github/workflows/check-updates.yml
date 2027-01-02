@@ -2,11 +2,12 @@ name: Check and build updates
 
 # Runs daily (and on demand) to check upstream dependencies in sequence:
 #   1. Dakota base image digest (ARG BASE_IMAGE)
-#   2. OpenZFS latest stable release (ARG ZFS_VERSION)
+#   2. Dakota gaming base image digest (ARG BASE_IMAGE_GAMING)
+#   3. OpenZFS latest stable release (ARG ZFS_VERSION)
 #
-# If either changed (logical OR), Containerfile is updated once on main
+# If any changed (logical OR), Containerfile is updated once on main
 # and build.yml is invoked once via workflow_call, which builds, verifies,
-# signs, and pushes the image to GHCR.
+# signs, and pushes the images to GHCR.
 
 on:
   schedule:
@@ -62,6 +63,37 @@ jobs:
           echo "updated=true" >> "$GITHUB_OUTPUT"
           echo "status=\`${current_digest:0:19}\` -> \`${latest_digest:0:19}\`" >> "$GITHUB_OUTPUT"
           echo "summary_item=base(${latest_digest:0:14})" >> "$GITHUB_OUTPUT"
+
+      - name: Check gaming base image
+        id: base_gaming
+        run: |
+          set -euo pipefail
+
+          current_full="$(sed -n 's/^ARG BASE_IMAGE_GAMING=//p' Containerfile | head -n1)"
+          if [ -z "$current_full" ] || [[ "$current_full" != *@sha256:* ]]; then
+            echo "::error::Could not parse ARG BASE_IMAGE_GAMING digest from Containerfile: ${current_full}"
+            exit 1
+          fi
+
+          image_ref="${current_full%%@sha256:*}"
+          current_digest="sha256:${current_full#*@sha256:}"
+          latest_digest="$(skopeo inspect --retry-times 3 "docker://${image_ref}" | jq -r '.Digest')"
+          if [[ ! "$latest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Unexpected digest from skopeo inspect: ${latest_digest}"
+            exit 1
+          fi
+
+          echo "Gaming base image (${image_ref}): ${current_digest} -> ${latest_digest}"
+          if [ "$latest_digest" = "$current_digest" ]; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "status=up to date (\`${current_digest:0:19}\`)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          sed -i "s|^ARG BASE_IMAGE_GAMING=.*$|ARG BASE_IMAGE_GAMING=${image_ref}@${latest_digest}|" Containerfile
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "status=\`${current_digest:0:19}\` -> \`${latest_digest:0:19}\`" >> "$GITHUB_OUTPUT"
+          echo "summary_item=base-gaming(${latest_digest:0:14})" >> "$GITHUB_OUTPUT"
 
       - name: Check OpenZFS release
         id: zfs
@@ -125,10 +157,12 @@ jobs:
             echo "| Component | Status |"
             echo "| --- | --- |"
             echo "| Base image | ${{ steps.base.outputs.status }} |"
+            echo "| Gaming base image | ${{ steps.base_gaming.outputs.status }} |"
             echo "| OpenZFS | ${{ steps.zfs.outputs.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "${{ steps.base.outputs.updated }}" != "true" ] && \
+             [ "${{ steps.base_gaming.outputs.updated }}" != "true" ] && \
              [ "${{ steps.zfs.outputs.updated }}" != "true" ]; then
             echo "No updates available."
             echo "updated=false" >> "$GITHUB_OUTPUT"
@@ -142,6 +176,7 @@ jobs:
 
           parts=()
           [ -n "${{ steps.base.outputs.summary_item }}" ] && parts+=("${{ steps.base.outputs.summary_item }}")
+          [ -n "${{ steps.base_gaming.outputs.summary_item }}" ] && parts+=("${{ steps.base_gaming.outputs.summary_item }}")
           [ -n "${{ steps.zfs.outputs.summary_item }}" ] && parts+=("${{ steps.zfs.outputs.summary_item }}")
           msg="chore(deps): update $(IFS=', '; echo "${parts[*]}")"
 
