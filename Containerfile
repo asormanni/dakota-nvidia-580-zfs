@@ -85,17 +85,21 @@ RUN chmod +x /build-kernel-src.sh && \
 # ---------------------------------------------------------------------
 # libdir-probe — detects the multiarch 64-bit library directory used in
 # dakota-base (/usr/lib/x86_64-linux-gnu) so ZFS userspace installs there.
+# Checks explicit 64-bit paths in order so multilib images (dakota-gaming)
+# never accidentally pick /usr/lib/i386-linux-gnu.
 # ---------------------------------------------------------------------
 FROM dakota-base AS libdir-probe
 RUN set -eux; \
-    so="$(find /usr/lib* -name 'libGL.so.1*' 2>/dev/null | head -n1)"; \
-    if [ -z "$so" ]; then \
-        echo "ERROR: libGL.so.1 not found in this Dakota base image." >&2; \
-        echo "Can't determine the target multiarch libdir." >&2; \
-        exit 1; \
-    fi; \
-    dirname "$so" > /runtime-libdir; \
-    echo "Found the runtime library dir at: $so (libdir: $(cat /runtime-libdir))" >&2
+    for d in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib; do \
+        if [ -e "$d/libGL.so.1" ]; then \
+            echo "$d" > /runtime-libdir; \
+            echo "Found the runtime library dir at: $d/libGL.so.1 (libdir: $d)" >&2; \
+            exit 0; \
+        fi; \
+    done; \
+    echo "ERROR: 64-bit libGL.so.1 not found in this Dakota base image." >&2; \
+    echo "Can't determine the target multiarch libdir." >&2; \
+    exit 1
 
 # ---------------------------------------------------------------------
 # zfs-builder — compiles OpenZFS (kernel modules + userspace) against
