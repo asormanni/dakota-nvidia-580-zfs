@@ -28,8 +28,8 @@ ARG IMAGE_TAG=testing
 # .github/workflows/check-updates.yml) bump this digest when upstream
 # publishes a new :testing image and trigger a rebuild.
 # ---------------------------------------------------------------------
-ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:c9dc63bfee14fd85544ef33b535eb3a0036698dc2ce551aa7405cee743c7fc19
-ARG BASE_IMAGE_GAMING=ghcr.io/projectbluefin/dakota-gaming:testing@sha256:6401c273a6869e4534ae4c9de83b66e536ebd33b9f842d625e415e64848dc976
+ARG BASE_IMAGE=ghcr.io/projectbluefin/dakota:testing@sha256:86a2309f0a1c430c2765a63d4f0c7e9646e5d7775b913c5634a82adb216e43a6
+ARG BASE_IMAGE_GAMING=ghcr.io/projectbluefin/dakota-gaming:testing@sha256:1dca0026afbc38b9f95d245290a8126cb9370a0738c1fa7cd0f9835e69c0072b
 
 FROM ${BASE_IMAGE} AS dakota-base
 
